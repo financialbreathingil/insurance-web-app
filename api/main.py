@@ -213,8 +213,9 @@ def _generate_and_notify(sub_id: str, sub: dict, agent: dict, sig_b64: str):
                   ("first_name","last_name","license_number","company_agent_number","agency_name","phone","email")}
 
     out_dir   = tempfile.mkdtemp()
-    pdf_paths = fill_all_forms(data, agent_data, out_dir)
-    valid     = [p for p in pdf_paths if os.path.exists(p)]
+    pdf_filenames = fill_all_forms(data, agent_data, out_dir)
+    valid = [os.path.join(out_dir, fn) for fn in pdf_filenames
+             if os.path.exists(os.path.join(out_dir, fn))]
 
     get_db().update_submission(sub_id, pdf_paths=valid)
 
