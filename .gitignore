@@ -1,0 +1,10 @@
+node_modules/
+client/dist/
+__pycache__/
+*.pyc
+.env
+sessions/
+*.egg-info/
+.venv/
+dist/
+build_and_deploy.py
