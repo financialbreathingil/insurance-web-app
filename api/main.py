@@ -94,6 +94,62 @@ async def ocr_upload(
     get_db().create_submission(sub_id, agent["id"], fields)
     return {"submission_id": sub_id, "fields": fields}
 
+
+# ── Incremental (resumable) ID upload — survives mobile page reloads ───────────
+# Each side is saved to the server the instant it's picked, so a tab reload never
+# loses earlier uploads. Only the draft_id needs to live in the browser.
+
+def _draft_dir(draft_id: str) -> Path:
+    return Path(tempfile.gettempdir()) / "id_uploads" / draft_id
+
+
+@app.post("/api/submissions/draft")
+async def draft_upload(
+    agent_slug: str        = Form(...),
+    side:       str        = Form(...),
+    draft_id:   str        = Form(None),
+    file:       UploadFile = File(...),
+):
+    _agent_or_404(agent_slug)
+    if side not in ("front", "back", "appendix"):
+        raise HTTPException(400, "invalid side")
+    if not draft_id:
+        draft_id = str(uuid.uuid4())
+    d = _draft_dir(draft_id)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "agent.txt").write_text(agent_slug)
+    (d / f"{side}.bin").write_bytes(await file.read())
+    sides = sorted(p.stem for p in d.glob("*.bin"))
+    return {"draft_id": draft_id, "uploaded_sides": sides}
+
+
+@app.get("/api/submissions/draft/{draft_id}")
+def draft_status(draft_id: str):
+    d = _draft_dir(draft_id)
+    sides = sorted(p.stem for p in d.glob("*.bin")) if d.exists() else []
+    return {"draft_id": draft_id, "uploaded_sides": sides}
+
+
+@app.post("/api/submissions/draft/{draft_id}/run-ocr")
+def draft_run_ocr(draft_id: str):
+    d = _draft_dir(draft_id)
+    if not d.exists():
+        raise HTTPException(404, "draft not found")
+    agent_slug = (d / "agent.txt").read_text().strip() if (d / "agent.txt").exists() else ""
+    agent = _agent_or_404(agent_slug)
+    images = {p.stem: p.read_bytes() for p in d.glob("*.bin")}
+    if not images:
+        raise HTTPException(400, "no images in draft")
+    fields = {}
+    try:
+        fields = extract_id_fields(images, api_key=GEMINI_KEY)
+    except Exception as e:
+        print(f"[ocr] {e}")
+    sub_id = str(uuid.uuid4())
+    get_db().create_submission(sub_id, agent["id"], fields)
+    return {"submission_id": sub_id, "fields": fields}
+
+
 # ── Form ──────────────────────────────────────────────────────────────────────
 
 class FormPayload(BaseModel):

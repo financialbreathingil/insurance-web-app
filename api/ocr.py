@@ -4,9 +4,32 @@ OCR — קריאת תעודת זהות
 קורא תמונת ת.ז. עם Gemini Vision ומחזיר dict עם שדות ממולאים.
 קריאת AI אחת בלבד — רזה ויעיל.
 """
+import time
 from google import genai
 from google.genai import types
 from typing import Dict
+
+# Try models in order; fall back when one is overloaded (503) or unavailable.
+MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
+
+
+def _generate_with_fallback(client, parts):
+    """Call Gemini, retrying on 503 and falling back across models. Raises last error."""
+    last_err = None
+    for model in MODELS:
+        for attempt in range(2):
+            try:
+                return client.models.generate_content(model=model, contents=parts)
+            except Exception as e:
+                last_err = e
+                msg = str(e).lower()
+                transient = ("503" in msg or "unavailable" in msg or "overloaded" in msg
+                             or "high demand" in msg or "429" in msg)
+                if transient and attempt == 0:
+                    time.sleep(0.8)      # brief backoff, then one retry on same model
+                    continue
+                break                    # non-transient or retry used -> next model
+    raise last_err if last_err else RuntimeError("Gemini call failed")
 
 EXPECTED_FIELDS = [
     "first_name",
@@ -94,31 +117,38 @@ def extract_id_fields(images, api_key: str) -> dict:
     if isinstance(images, (bytes, bytearray)):
         images = {"front": images}
     merged = {k: "" for k in EXPECTED_FIELDS}
+
     try:
         client = genai.Client(api_key=api_key)
-        for side, img_bytes in images.items():
-            if not img_bytes:
-                continue
-            # Detect mime type from magic bytes
-            mime = "image/jpeg"
-            if img_bytes[:4] == b'\x89PNG':
-                mime = "image/png"
-            elif img_bytes[:4] in (b'\x00\x00\x01\x00', b'RIFF'):
-                mime = "image/webp"
-
-            image_part = types.Part.from_bytes(data=img_bytes, mime_type=mime)
-            try:
-                response = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=[PROMPT, image_part],
-                )
-                side_fields = parse_gemini_response(response.text)
-                # Merge: only overwrite if we got a non-empty value
-                for k, v in side_fields.items():
-                    if v and not merged.get(k):
-                        merged[k] = v
-            except Exception as e:
-                print(f"[ocr] Gemini error on {side}: {e}")
     except Exception as e:
         print(f"[ocr] Client error: {e}")
+        return merged
+
+    def _ocr_side(item):
+        side, img_bytes = item
+        if not img_bytes:
+            return {}
+        mime = "image/jpeg"
+        if img_bytes[:4] == b'%PDF':
+            mime = "application/pdf"
+        elif img_bytes[:4] == b'\x89PNG':
+            mime = "image/png"
+        elif img_bytes[:4] in (b'\x00\x00\x01\x00', b'RIFF'):
+            mime = "image/webp"
+        try:
+            part = types.Part.from_bytes(data=img_bytes, mime_type=mime)
+            response = _generate_with_fallback(client, [PROMPT, part])
+            return parse_gemini_response(response.text)
+        except Exception as e:
+            print(f"[ocr] Gemini error on {side}: {e}")
+            return {}
+
+    # Run all sides concurrently — cuts latency ~3x vs sequential
+    from concurrent.futures import ThreadPoolExecutor
+    items = [(s, b) for s, b in images.items() if b]
+    with ThreadPoolExecutor(max_workers=max(1, len(items))) as ex:
+        for side_fields in ex.map(_ocr_side, items):
+            for k, v in side_fields.items():
+                if v and not merged.get(k):
+                    merged[k] = v
     return merged

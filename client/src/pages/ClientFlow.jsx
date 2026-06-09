@@ -12,19 +12,26 @@ const STEPS = ['העלאת תעודת זהות', 'פרטים אישיים', 'ח�
 export default function ClientFlow() {
   const { agentSlug } = useParams()
   const navigate = useNavigate()
+  const FLOW_KEY = `flow_${agentSlug}`
+  const restored = (() => { try { return JSON.parse(localStorage.getItem(`flow_${agentSlug}`) || '{}') } catch { return {} } })()
   const [agent, setAgent] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [step, setStep] = useState(0)
-  const [submissionId, setSubmissionId] = useState(null)
-  const [ocrData, setOcrData] = useState({})
-  const [formData, setFormData] = useState({})
+  const [step, setStep] = useState(restored.step || 0)
+  const [submissionId, setSubmissionId] = useState(restored.submissionId || null)
+  const [ocrData, setOcrData] = useState(restored.ocrData || {})
+  const [formData, setFormData] = useState(restored.formData || {})
 
   useEffect(() => {
     axios.get(`/api/agents/${agentSlug}`)
       .then(r => { setAgent(r.data); setLoading(false) })
       .catch(() => { setError('הקישור אינו תקין. פנה לסוכן שלך.'); setLoading(false) })
   }, [agentSlug])
+
+  // Persist flow so a page reload (mobile camera/memory) resumes where the user was
+  useEffect(() => {
+    try { localStorage.setItem(FLOW_KEY, JSON.stringify({ step, submissionId, ocrData, formData })) } catch { /* ignore */ }
+  }, [FLOW_KEY, step, submissionId, ocrData, formData])
 
   if (loading) return (
     <div className="flex items-center justify-center min-h-screen">
@@ -56,6 +63,7 @@ export default function ClientFlow() {
   }
 
   const handleSignDone = () => {
+    try { localStorage.removeItem(FLOW_KEY); localStorage.removeItem(`iddraft_${agentSlug}`) } catch { /* ignore */ }
     navigate(`/${agentSlug}/thankyou`)
   }
 

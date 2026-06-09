@@ -8,3 +8,5 @@ sessions/
 .venv/
 dist/
 build_and_deploy.py
+
+generated_review/

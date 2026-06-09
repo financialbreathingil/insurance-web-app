@@ -10,6 +10,41 @@ except ImportError:
     fitz = None
 import os
 import datetime
+from bidi.algorithm import get_display
+
+# Hebrew-capable font (Rubik, OFL) — fixes the "...." dots that appear when the
+# default PDF font (helv) has no Hebrew glyphs.
+FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Rubik.ttf")
+try:
+    _RUBIK = fitz.Font(fontfile=FONT_PATH) if fitz else None
+except Exception:
+    _RUBIK = None
+
+
+def _has_hebrew(s):
+    return any("֐" <= ch <= "׿" for ch in str(s))
+
+
+def _draw_text(page, text, rect, align="right", size=9):
+    """Draw Hebrew/Latin text with Rubik + bidi, baseline sitting on the line."""
+    raw = str(text)
+    if not raw:
+        return
+    disp = get_display(raw) if _has_hebrew(raw) else raw
+    sz = size
+    tl = _RUBIK.text_length(disp, fontsize=sz) if _RUBIK else len(disp) * sz * 0.5
+    max_w = rect.width - 3
+    if max_w > 0 and tl > max_w:
+        sz = max(6, sz * max_w / tl)
+        tl = _RUBIK.text_length(disp, fontsize=sz) if _RUBIK else tl
+    if align == "center":
+        x = rect.x0 + (rect.width - tl) / 2
+    else:
+        x = rect.x1 - 2 - tl
+    if x < rect.x0:
+        x = rect.x0
+    page.insert_font(fontname="RB", fontfile=FONT_PATH)
+    page.insert_text((x, rect.y1 - 4), disp, fontname="RB", fontsize=sz, color=(0, 0, 0))
 
 
 # ===== מיפוי שדות לכל טופס =====
@@ -29,16 +64,13 @@ FONT_COLOR = (0, 0, 0)  # שחור
 
 
 def add_text(page, text, x, y, size=FONT_SIZE, color=FONT_COLOR):
-    """Add Hebrew text to a PDF page."""
+    """Add Hebrew text at (x, y) using Rubik + bidi (Hebrew-safe)."""
     if not text:
         return
-    page.insert_text(
-        (x, y),
-        str(text),
-        fontsize=size,
-        color=color,
-        fontname="helv",
-    )
+    raw = str(text)
+    disp = get_display(raw) if _has_hebrew(raw) else raw
+    page.insert_font(fontname="RB", fontfile=FONT_PATH)
+    page.insert_text((x, y), disp, fontsize=size, color=color, fontname="RB")
 
 
 def fill_hazdamut(data, agent, output_path):
@@ -149,17 +181,17 @@ def fill_kyc(data, agent, output_path):
     es = c.get("employment_status","")
     if es in employment_map:
         x, y = employment_map[es]
-        add_text(page, "✓", x, y, size=10)
+        add_text(page, "X", x, y, size=10)
 
     # תושב חוץ
     if not c.get("is_foreign_resident", False):
-        add_text(page, "✓", 480, 300, size=10)  # לא
+        add_text(page, "X", 480, 300, size=10)  # לא
     else:
-        add_text(page, "✓", 510, 300, size=10)  # כן
+        add_text(page, "X", 510, 300, size=10)  # כן
 
     # איש ציבור
     if not c.get("is_public_figure", False):
-        add_text(page, "✓", 480, 390, size=10)  # לא
+        add_text(page, "X", 480, 390, size=10)  # לא
 
     # מקור כספים — עמוד 2
     if len(doc) > 1:
@@ -172,7 +204,7 @@ def fill_kyc(data, agent, output_path):
         fs = acc.get("funds_source","")
         if fs in funds_map:
             x, y = funds_map[fs]
-            add_text(page2, "✓", x, y, size=10)
+            add_text(page2, "X", x, y, size=10)
 
     # הצהרות — עמוד 4
     if len(doc) > 3:
@@ -249,14 +281,12 @@ def _set_widget(page, field_name: str, value, align_right: bool = True, fontsize
     for widget in page.widgets():
         if widget.field_name == field_name:
             if widget.field_type_string in ("Text", "ComboBox"):
-                widget.field_value = str(value)
-                if align_right:
-                    widget.text_align = 2  # 0=left, 1=center, 2=right
-                if fontsize:
-                    widget.text_fontsize = fontsize
+                # Draw with Rubik (Hebrew-safe) instead of setting the field value,
+                # which the viewer would render in helv and show "...." for Hebrew.
+                _draw_text(page, value, widget.rect, align="right", size=fontsize or FONT_SIZE)
             elif widget.field_type_string == "CheckBox":
                 widget.field_value = bool(value)
-            widget.update()
+                widget.update()
             return True
     return False
 
@@ -368,9 +398,7 @@ def fill_mutavim(data, agent, output_path):
     agent_full = agent.get("name", "")
     for w in page1.widgets():
         if w.field_name == "AgentName":
-            w.field_value = agent_full
-            w.text_align = 2  # right-align Hebrew
-            w.update()
+            _draw_text(page1, agent_full, w.rect, align="right")
 
     _set_widget(page1, "AgentPID",    agent.get("license", ""))
     _set_widget(page1, "AgentNumber", agent.get("company_number", ""))

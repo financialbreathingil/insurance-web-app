@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import axios from 'axios'
 
 const FIELDS = [
@@ -24,9 +24,20 @@ const FIELDS = [
 ]
 
 export default function StepForm({ agent, submissionId, prefill, onDone }) {
-  const [values, setValues] = useState(prefill || {})
+  const STORE = `form_${submissionId}`
+  const [values, setValues] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`form_${submissionId}`) || 'null')
+      return saved || prefill || {}
+    } catch { return prefill || {} }
+  })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+
+  // Persist edits as the user types — survives a page reload mid-form
+  useEffect(() => {
+    try { localStorage.setItem(STORE, JSON.stringify(values)) } catch { /* ignore */ }
+  }, [STORE, values])
 
   const set = (key, val) => setValues(prev => ({ ...prev, [key]: val }))
 
