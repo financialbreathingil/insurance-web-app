@@ -147,7 +147,8 @@ def draft_run_ocr(draft_id: str):
         print(f"[ocr] {e}")
     sub_id = str(uuid.uuid4())
     get_db().create_submission(sub_id, agent["id"], fields)
-    return {"submission_id": sub_id, "fields": fields}
+    ocr_ok = any(str(v).strip() for v in fields.values())
+    return {"submission_id": sub_id, "fields": fields, "ocr_ok": ocr_ok}
 
 
 # ── Form ──────────────────────────────────────────────────────────────────────

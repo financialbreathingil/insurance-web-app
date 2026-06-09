@@ -18,8 +18,11 @@ const FIELDS = [
   { key: 'employment_status', label: 'מעמד תעסוקתי',     type: 'select', options: ['שכיר', 'עצמאי', 'שכיר בעל שליטה', 'עצמאי באמצעות מעסיק'], required: true },
   { key: 'employer_name',   label: 'שם מעסיק',           type: 'text',   required: false },
   { key: 'management_fee',  label: 'דמי ניהול (%)',      type: 'text',   placeholder: '0.5', required: false },
-  { key: 'bank_name',       label: 'שם בנק',             type: 'text',   required: false },
-  { key: 'bank_branch',     label: 'סניף',               type: 'text',   required: false },
+  { key: 'bank_name',       label: 'שם בנק',             type: 'select', required: false, options: [
+      'בנק הפועלים (12)', 'בנק לאומי (10)', 'בנק דיסקונט (11)', 'בנק מזרחי טפחות (20)',
+      'הבנק הבינלאומי (31)', 'מרכנתיל דיסקונט (17)', 'בנק אגוד (13)', 'בנק ירושלים (54)',
+      'בנק יהב (4)', 'בנק מסד (46)', 'וואן זירו (18)', 'בנק אוצר החייל (14)' ] },
+  { key: 'bank_branch',     label: 'מספר סניף',          type: 'text',   required: false },
   { key: 'bank_account',    label: 'מספר חשבון',         type: 'text',   required: false },
 ]
 

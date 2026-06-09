@@ -10,7 +10,8 @@ from google.genai import types
 from typing import Dict
 
 # Try models in order; fall back when one is overloaded (503) or unavailable.
-MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
+# (Only current, valid model names — gemini-1.5-flash now 404s on this API.)
+MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
 
 
 def _generate_with_fallback(client, parts):
@@ -30,6 +31,24 @@ def _generate_with_fallback(client, parts):
                     continue
                 break                    # non-transient or retry used -> next model
     raise last_err if last_err else RuntimeError("Gemini call failed")
+
+
+def _convert_heic(data: bytes) -> bytes:
+    """iPhone HEIC/HEIF → JPEG (Gemini can't read HEIC). Returns original on failure."""
+    if len(data) > 12 and data[4:8] == b"ftyp" and data[8:12] in (
+        b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heif"
+    ):
+        try:
+            import io, pillow_heif
+            from PIL import Image
+            pillow_heif.register_heif_opener()
+            img = Image.open(io.BytesIO(data)).convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=85)
+            return buf.getvalue()
+        except Exception as e:
+            print(f"[ocr] HEIC convert failed: {e}")
+    return data
 
 EXPECTED_FIELDS = [
     "first_name",
@@ -128,6 +147,7 @@ def extract_id_fields(images, api_key: str) -> dict:
         side, img_bytes = item
         if not img_bytes:
             return {}
+        img_bytes = _convert_heic(img_bytes)   # iPhone HEIC → JPEG
         mime = "image/jpeg"
         if img_bytes[:4] == b'%PDF':
             mime = "application/pdf"

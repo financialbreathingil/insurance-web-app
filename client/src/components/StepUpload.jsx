@@ -31,6 +31,7 @@ export default function StepUpload({ agent, onDone }) {
   const [busy, setBusy] = useState({})                  // per-side spinner
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
+  const [ocrFailed, setOcrFailed] = useState(null)
   const fileRefs = { front: useRef(), back: useRef(), appendix: useRef() }
 
   // On load, resume any draft already saved on the server
@@ -84,8 +85,13 @@ export default function StepUpload({ agent, onDone }) {
     setSubmitting(true)
     try {
       const { data } = await axios.post(`/api/submissions/draft/${draftId}/run-ocr`, {}, { timeout: 120000 })
-      localStorage.removeItem(DRAFT_KEY)
-      onDone(data.fields, data.submission_id)
+      if (data.ocr_ok) {
+        localStorage.removeItem(DRAFT_KEY)
+        onDone(data.fields, data.submission_id)
+      } else {
+        // Files uploaded fine, but the AI couldn't read the details — tell the client clearly
+        setOcrFailed({ fields: data.fields || {}, submissionId: data.submission_id })
+      }
     } catch (e) {
       setError('שגיאה בקריאת התמונות. הקבצים נשמרו — נסה שוב.')
     } finally {
@@ -101,6 +107,33 @@ export default function StepUpload({ agent, onDone }) {
         <p className="text-gray-500 text-sm max-w-xs">
           מזהה את הפרטים מהתמונות באמצעות בינה מלאכותית. זה לוקח כמה שניות — אל תסגור את הדף.
         </p>
+      </div>
+    )
+  }
+
+  if (ocrFailed) {
+    return (
+      <div className="text-center py-10">
+        <div className="text-5xl mb-4">😕</div>
+        <h2 className="text-xl font-bold text-gray-900 mb-3">לא הצלחנו לקרוא את הפרטים מהתמונה</h2>
+        <p className="text-gray-600 text-sm mb-4">
+          הקבצים נשמרו, אבל לא הצלחנו לזהות את הפרטים. ייתכן שהתמונה מטושטשת או חתוכה, או שהשירות עמוס כרגע.
+        </p>
+        <ul className="text-gray-500 text-sm text-right mx-auto max-w-xs mb-6 space-y-1 list-disc list-inside">
+          <li>ודא שכל הפרטים בתמונה ברורים וקריאים</li>
+          <li>צלם שוב באור טוב, בלי השתקפות</li>
+          <li>אפשר גם להמשיך ולמלא את הפרטים ידנית</li>
+        </ul>
+        <button
+          onClick={() => { try { localStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ }; onDone(ocrFailed.fields, ocrFailed.submissionId) }}
+          className="w-full bg-blue-600 text-white py-4 rounded-2xl font-bold text-lg mb-3 hover:bg-blue-700 active:scale-95 transition-all">
+          המשך למילוי ידני →
+        </button>
+        <button
+          onClick={() => setOcrFailed(null)}
+          className="w-full border border-gray-300 text-gray-700 py-3 rounded-2xl font-medium hover:bg-gray-50 transition-all">
+          חזרה — צלם שוב
+        </button>
       </div>
     )
   }
